@@ -1,0 +1,128 @@
+{
+ "actions": [],
+ "autoname": "VOBIZ-ANALYTICS-SETTINGS",
+ "creation": "2026-12-21 17:31:02.433711",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "s3_upload_history",
+  "analytics_enabled",
+  "enabled",
+  "fetch_time",
+  "from_date",
+  "retention_months",
+  "s3_prefix",
+  "last_started",
+  "last_completed",
+  "last_status",
+  "last_error"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enable scheduled fetch"
+  },
+  {
+   "default": "1",
+   "fieldname": "analytics_enabled",
+   "fieldtype": "Check",
+   "label": "Enable Vobiz Analytics app",
+   "description": "When disabled, the original Vobiz Call Analytics page opens instead."
+  },
+  {
+   "default": "00:00:00",
+   "fieldname": "fetch_time",
+   "fieldtype": "Time",
+   "label": "Fetch time"
+  },
+  {
+   "default": "2026-11-01",
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "label": "Snapshot start date",
+   "reqd": 1
+  },
+  {
+   "default": "12",
+   "fieldname": "retention_months",
+   "fieldtype": "Int",
+   "label": "Retention months",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "s3_prefix",
+   "fieldtype": "Data",
+   "label": "S3 folder prefix",
+   "description": "Folder used for this Frappe site inside the configured S3 bucket. Leave blank to use vobiz-analytics/<site>."
+  },
+  {
+   "fieldname": "s3_upload_history",
+   "fieldtype": "HTML",
+   "label": "Analytics settings dashboard",
+   "description": "Scheduled snapshot status, storage destination and S3 upload history."
+  },
+  {
+   "fieldname": "last_started",
+   "fieldtype": "Datetime",
+   "label": "Last started",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_completed",
+   "fieldtype": "Datetime",
+   "label": "Last completed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_status",
+   "fieldtype": "Select",
+   "label": "Last status",
+   "options": "Never\nRunning\nReady\nFailed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error",
+   "fieldtype": "Small Text",
+   "label": "Last error",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-29 18:01:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vobiz Analytics",
+ "name": "Vobiz Analytics Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Administrator",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

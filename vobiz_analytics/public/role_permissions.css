@@ -1,0 +1,365 @@
+.va-policy-card {
+  container-type: inline-size;
+  overflow: hidden;
+  margin-bottom: 24px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 6%);
+  font: 400 14px/20px InterVariable, Inter, sans-serif;
+  letter-spacing: -.01em;
+  color-scheme: light;
+}
+.va-policy-card header {
+  padding: 20px 24px;
+}
+.va-role-matrix .va-title,
+.va-role-matrix .va-role,
+.va-role-matrix .va-name,
+.va-role-matrix .va-privacy,
+.va-role-matrix .va-avatar {
+  display: flex;
+  align-items: center;
+}
+.va-role-matrix .va-title {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.va-policy-card header h4 {
+  margin: 0;
+  color: inherit;
+  font: 600 16px/24px InterVariable, Inter, sans-serif;
+  letter-spacing: -.006em;
+}
+.va-policy-card header p {
+  margin: 4px 0 0;
+  color: #64748b;
+  font: inherit;
+  letter-spacing: .005em;
+}
+.va-role-matrix .va-privacy {
+  gap: 4px;
+  background: #f1f5f9;
+  color: #475569;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  border-radius: 6px;
+}
+.va-policy-card .va-symbol {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  mask: var(--va-image) center / contain no-repeat;
+  -webkit-mask: var(--va-image) center / contain no-repeat;
+}
+.va-role-matrix .va-lock {
+  --va-image: url("icons/lock.svg");
+  width: 12px;
+  height: 12px;
+}
+.va-role-matrix .va-shield { --va-image: url("icons/shield.svg"); }
+.va-role-matrix .va-user-check { --va-image: url("icons/user-check.svg"); }
+
+.va-policy-card table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: inherit;
+  font: inherit;
+}
+.va-policy-card th,
+.va-policy-card td {
+  padding: 0 6px;
+  vertical-align: middle;
+  text-align: center;
+  background: transparent;
+  font-weight: 400;
+  border: 0;
+  border-top: 1px solid #f1f5f9;
+  height: 65px;
+}
+.va-role-matrix th:first-child {
+  text-align: left;
+  padding-left: 24px;
+}
+.va-policy-card thead th {
+  height: 61px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .025em;
+}
+.va-role-matrix tr > :last-child { padding-right: 22px; }
+.va-role-matrix thead th:nth-child(1) { width: 19.1%; }
+.va-role-matrix thead th:nth-child(2) { width: 9.15%; }
+.va-role-matrix thead th:nth-child(3) { width: 16%; text-align: left; padding-left: max(6px, calc(8% - 72px)); }
+.va-role-matrix thead th:nth-child(4) { width: 7.25%; }
+.va-role-matrix thead th:nth-child(5) { width: 12.69%; }
+.va-role-matrix thead th:nth-child(6) { width: 10.54%; }
+.va-role-matrix thead th:nth-child(7) { width: 12.52%; }
+.va-role-matrix .va-admin { background: #fbfcfe; }
+.va-role-matrix .va-admin > * { border-top-color: #e2e8f0; }
+.va-role-matrix .va-role { gap: 10px; }
+.va-role-matrix .va-avatar {
+  justify-content: center;
+  flex: 0 0 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+.va-role-matrix .va-admin .va-avatar { background: #0f172a; color: white; }
+.va-role-matrix .va-name { gap: 6px; font-weight: 500; }
+.va-role-matrix .va-name .va-lock { color: #94a3b8; }
+.va-role-matrix .va-role small {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: #64748b;
+}
+.va-role-matrix .va-manage {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 16px;
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: #f1f5f9;
+  color: #64748b;
+  vertical-align: middle;
+}
+.va-role-matrix .va-admin .va-manage {
+  color: #047857;
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+}
+.va-role-matrix select {
+  width: 144px;
+  max-width: 100%;
+  height: 31px;
+  vertical-align: middle;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.va-role-matrix select:disabled { opacity: 1; cursor: default; }
+.va-role-matrix .va-admin select { color: #94a3b8; background: #f5f7fa; border-color: #edf2f7; }
+.va-role-matrix input[type="checkbox"][role="switch"] {
+  /* Desk sizes every checkbox through these variables with priority. */
+  --checkbox-size: 40px;
+  --checkbox-right-margin: 0px;
+  all: unset;
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  width: 40px;
+  height: 22px;
+  position: relative;
+  bottom: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  cursor: pointer;
+}
+.va-role-matrix input[type="checkbox"][role="switch"]::before {
+  all: unset;
+  content: "";
+  width: 18px;
+  height: 18px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+}
+.va-role-matrix input[type="checkbox"][role="switch"]::after { content: none; }
+.va-role-matrix input[type="checkbox"][role="switch"]:checked { background: #0d9488; }
+.va-role-matrix input[type="checkbox"][role="switch"]:checked::before { transform: translateX(18px); }
+.va-role-matrix input[type="checkbox"][role="switch"]:disabled { opacity: .5; cursor: not-allowed; }
+.va-role-matrix input[type="checkbox"][role="switch"]:focus-visible,
+.va-role-matrix select:focus-visible { outline: 2px solid #0f766e; outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .va-role-matrix input[type="checkbox"][role="switch"]::before { transition: transform .15s ease; }
+}
+@container (max-width: 1080px) {
+  .va-role-matrix header { padding: 16px; }
+  .va-role-matrix table { display: block; }
+  .va-role-matrix thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .va-role-matrix tbody { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,310px),1fr)); }
+  .va-role-matrix tbody tr { display: block; padding: 12px 16px; border: 1px solid #f1f5f9; }
+  .va-role-matrix tbody th:first-child,
+  .va-role-matrix tbody tr > td[data-label] {
+    display: flex;
+    height: auto;
+    padding: 6px 0;
+    align-items: center;
+    border: 0;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .va-role-matrix tbody td::before { content: attr(data-label); color: #475569; font-size: 13px; }
+}
+
+.va-managed-teams header,
+.va-team-filters,
+.va-team-search,
+.va-team-name,
+.va-lead-status {
+  display: flex;
+  align-items: center;
+}
+.va-managed-teams { letter-spacing: 0; }
+.va-managed-teams header p { letter-spacing: -.004em; }
+.va-managed-teams header { gap: 12px; justify-content: space-between; }
+.va-team-filters { gap: 10px; flex-shrink: 0; }
+.va-team-search { position: relative; width: 256px; }
+.va-team-search .va-search {
+  --va-image: url("icons/search.svg");
+  position: absolute;
+  left: 12px;
+  color: #94a3b8;
+  pointer-events: none;
+}
+.va-managed-teams select,
+.va-team-search input,
+.va-leader-display {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 38px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+  padding: 0 12px;
+  color: #334155;
+  font: inherit;
+}
+.va-team-search input { padding-left: 36px; }
+.va-team-search input::placeholder { color: #94a3b8; }
+.va-managed-teams select { cursor: pointer; }
+.va-team-filters select { width: 167px; }
+.va-managed-teams th,
+.va-managed-teams td { padding: 8px 16px; text-align: left; }
+.va-managed-teams tr > :first-child { padding-left: 24px; }
+.va-managed-teams tr > :last-child { padding-right: 24px; }
+.va-managed-teams thead th { height: 45px; }
+.va-managed-teams thead th:first-child { width: 21.1%; }
+.va-managed-teams thead th:nth-child(2) { width: 224px; }
+.va-managed-teams tbody tr:first-child > * { border-top-color: #e2e8f0; }
+.va-team-name { gap: 12px; font-weight: 500; overflow-wrap: anywhere; }
+.va-team-name span:first-child {
+  flex: 0 0 32px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  line-height: 32px;
+  text-align: center;
+}
+.va-managed-teams td select { height: 34px; background: #fff; }
+.va-leader-field { position: relative; }
+.va-leader-field .va-leader-display {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  min-height: 40px;
+  height: auto;
+  padding-block: 6px;
+  color: #94a3b8;
+}
+.va-lead-email { color: #334155; overflow-wrap: anywhere; }
+.va-leader-display span + .va-lead-email::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  margin-right: 10px;
+  vertical-align: middle;
+}
+.va-lead-status {
+  gap: 4px;
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.va-lead-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.va-managed-teams [data-status="Unavailable"] .va-lead-status {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+.va-managed-teams [data-status="Unavailable"] .va-lead-status::before { background: #f59e0b; }
+.va-managed-teams [data-status="Available"] .va-lead-status {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+/* The native selector handles keyboard, touch and option lists above the formatted value. */
+.va-managed-teams .va-leader-field select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+}
+.va-leader-field:hover .va-leader-display { border-color: #94a3b8; }
+.va-leader-field:focus-within,
+.va-managed-teams select:focus-visible,
+.va-team-search input:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; border-radius: 8px; }
+.va-team-empty { text-align: center; padding: 24px; color: #64748b; }
+@container (max-width: 980px) {
+  .va-managed-teams header { flex-direction: column; align-items: stretch; }
+  .va-team-filters { flex-wrap: wrap; }
+  .va-team-search { flex: 1 1 210px; }
+  .va-team-filters select { flex: 0 1 167px; }
+  .va-leader-field .va-leader-display {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+  .va-lead-email { grid-column: 1 / -1; }
+  .va-lead-status { grid-area: 1 / 2; }
+  .va-leader-display span + .va-lead-email::before { display: none; }
+  .va-lead-email:first-child { grid-column: 1; }
+}
+@container (max-width: 820px) {
+  .va-managed-teams header { padding: 16px; }
+  .va-managed-teams table, .va-managed-teams tbody { display: block; }
+  .va-managed-teams thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .va-managed-teams tbody tr:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px;
+    border-top: 1px solid #e2e8f0;
+  }
+  .va-managed-teams tbody tr:not([hidden]) > :is(th,td) { height: auto; padding: 0; border: 0; }
+  .va-managed-teams td::before { display: block; content: attr(data-label); margin-bottom: 4px; font-size: 12px; color: #475569; }
+}
+@container (max-width: 440px) {
+  .va-team-filters select { flex-basis: 100%; }
+}
