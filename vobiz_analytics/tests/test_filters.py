@@ -841,6 +841,37 @@ class TestFilters(TestCase):
         self.assertEqual(report.out.groups.teams[0]["daily_target"], 23000)
         self.assertEqual(report.out.stats.target, 31000)
 
+    def test_selected_dates_use_identical_targets_in_sales_and_agent_analytics(self):
+        mapped = _dict(user="a", team="North", custom_target_company="Clinic",
+                       custom_target_month="2026-12-01", custom_monthly_target=31000,
+                       custom_order_target=124, custom_order_target_enabled=1)
+        totals = [_dict(created_by_agent="a", sr_encounter_type="Order", state="Completed", amount=500, qty=2)]
+        for view in ("sales", "targets"):
+            for first, last in ((23, 24), (18, 18), (1, 2)):
+                with self.subTest(view=view, first=first, last=last):
+                    report = self.report(target_period="Selected dates")
+                    report.start, report.end = date(2026, 12, first), date(2026, 12, last)
+                    days = last - first + 1
+                    with (
+                        patch.object(api, "read_allowed", return_value=True),
+                        patch.object(report, "totals", return_value=totals),
+                        patch.object(report, "target_mappings", return_value=[mapped]),
+                        patch.object(report, "encounter_query", return_value="select * from eligible"),
+                        patch.object(report, "page", return_value=[]),
+                    ):
+                        if view == "sales":
+                            report.sales()
+                        else:
+                            report.target_report()
+                    for group in (report.out.stats, report.out.groups.teams[0]):
+                        self.assertEqual(group["target"], 1000 * days)
+                        self.assertEqual(group["order_target"], 4 * days)
+                        self.assertEqual(group["target_sales"], 500)
+                    row = report.out.groups.scorecard[0]
+                    self.assertEqual(row["remaining"], 1000 * days - 500)
+                    self.assertEqual(row["achievement"], 50 / days)
+                    self.assertEqual(row["orders_remaining"], 4 * days - 2)
+
     def test_partial_daily_targets_and_explicit_zero(self):
         rows = [
             dict(monthly_target=value, daily_target_to_date=value, order_target=None,

@@ -370,7 +370,6 @@
       this.resetActivityAgents();
       this.seq = 0;
       this.allowReportLoad = false;
-      this.cacheOnly = false;
       this.offset = 0;
       this.agentRegisterFilter = { team: "", query: "", page: 0 };
       this.targetTeams = [];
@@ -604,21 +603,15 @@
             this.el("stamp").textContent = queued.status === "running"
               ? "Fetch is already running. Showing the last fetched report…"
               : "Fetch queued. Showing the last fetched report…";
-            this.cacheOnly = true;
-            await this.load(0, false);
-            this.cacheOnly = false;
+            await this.load(0, false, { cacheOnly: true });
             this.waitForFetch(queued.started, role);
           } else {
             await this.load(0, true);
           }
         } else {
           this.form();
-          // A page refresh and tab navigation always read the server-side
-          // cached snapshot. They never query source DocTypes.
           this.allowReportLoad = true;
-          this.cacheOnly = true;
-          await this.load(0, false);
-          this.cacheOnly = false;
+          await this.load(0, false, { cacheOnly: this.f.period !== "Custom" && !this.selectedDates });
         }
       } catch (e) {
         if (ticket === this.seq) {
@@ -902,7 +895,7 @@
             ];
       const advanced = [];
       const info =
-        v === "targets"
+        v === "targets" && !this.selectedDates
           ? `${f.target_period === "Daily" ? "Daily" : "Monthly"}  ·  ${f.month}`
           : v === "agents"
           ? "Current availability"
@@ -1055,11 +1048,14 @@
       return values;
     }
 
-    periodField(f) {
+    dateRangeLabel(f = this.f) {
       const date = value => new Date(value + "T00:00:00Z");
-      const label = new Intl.DateTimeFormat("en-GB", {
+      return new Intl.DateTimeFormat("en-GB", {
         day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
       }).formatRange(date(f.from_date), date(f.to_date));
+    }
+    periodField(f) {
+      const label = this.dateRangeLabel(f);
       const preset = { "Month to date": "This month", "Last month": "Last month", Available: "Till date" }[f.period];
       return `<div class="period-control">
         <label for="period-trigger">Period</label>
@@ -1147,8 +1143,6 @@
         if (!from.validity.valid || !to.validity.valid) error = "Enter two valid dates.";
         else if (a > b) error = "From date must be on or before To date.";
         else if (b > day(a, 365)) error = "Choose up to 366 days.";
-        else if (this.view === "targets" && !this.o.demo && period === "Custom" && a !== b.slice(0, 7) + "-01")
-          error = "For agent targets, start on the 1st and end in the same month.";
         const hint = find(".range-hint");
         hint.classList.toggle("invalid", Boolean(error));
         hint.textContent = error || (pickingEnd ? "Select an end date or apply for one day." : "Select a start date, then an end date.");
@@ -1269,20 +1263,21 @@
         next.target_period = next.from_date === next.month + "-01" &&
           next.to_date === endMonth(next.month) ? "Monthly" : "Daily";
       }
-      if (this.view === "sales" && (next.period === "Custom" || this.f.period === "Custom"))
+      if (this.view === "sales" && (this.selectedDates || ["Custom", "Available"].includes(next.period)))
         this.beforeSales = null;
+      if (["Custom", "Available"].includes(next.period)) next.target_period = "Daily";
       this.f = next;
       this.filtersExpanded = false;
       this.allowReportLoad = true;
-      // Apply filters is an explicit refresh request. Never let a pending
-      // cache-only tab load turn this into another cached response.
-      this.cacheOnly = false;
       this.load(0, false, { focusRegister });
     }
     payload() {
       const { period, month, ...filters } = this.f;
       if (this.o.selected_role) filters.role = this.o.selected_role;
-      if (this.view === "targets" && period !== "Custom") {
+      if (this.selectedDates) {
+        // Keep exact-date results separate from saved monthly reports.
+        filters.target_period = "Selected dates";
+      } else if (this.view === "targets" && period !== "Custom") {
         filters.from_date = month + "-01";
         const monthEnd = endMonth(month);
         filters.to_date =
@@ -1317,7 +1312,7 @@
     async load(
       offset = 0,
       refresh = false,
-      { paging = false, focusRegister = false, keepTeams = false } = {}
+      { paging = false, focusRegister = false, keepTeams = false, cacheOnly = false } = {}
     ) {
       // Always ask the report endpoint for this view. Browser localStorage is
       // only a last-resort fallback after the cached S3 response times out.
@@ -1326,16 +1321,6 @@
       this.destroyCharts();
       const ticket = ++this.seq;
       this.offset = offset;
-      if (this.view === "targets" && !this.o.demo && this.f.period === "Custom" &&
-          this.f.from_date !== this.f.to_date.slice(0, 7) + "-01") {
-        this.reportData = null;
-        this.filtersExpanded = true;
-        this.form();
-        this.el("result").removeAttribute("aria-busy");
-        this.el("result").innerHTML = note(
-          "Agent targets are monthly. Choose the first day of the month as From date and an end date in the same month.", true);
-        return;
-      }
       if (!offset && this.view === "targets" && !paging) {
         this.agentRegisterFilter = { team: "", query: "", page: 0 };
         this.targetTeams = [];
@@ -1399,7 +1384,7 @@
           dataset: this.dataset,
           offset,
           refresh: refresh ? 1 : 0,
-          cached: this.cacheOnly ? 1 : 0,
+          cached: cacheOnly ? 1 : 0,
           period: this.f.period,
         });
         // A slower snapshot lookup must not restore an unrelated filter or page.
@@ -1545,6 +1530,7 @@
         scope: this.scopeSignature,
         view: this.view,
         filters: this.f,
+        ...(this.selectedDates ? { targetPeriod: "Selected dates" } : {}),
       });
       let hash = 2166136261;
       for (let i = 0; i < value.length; i++) {
@@ -1948,15 +1934,12 @@
       const rows = this.view === "sales"
         ? ranked.filter(r => r.team?.trim() && !["Unassigned", "Unmapped"].includes(r.team.trim())).slice(0, 6)
         : ranked;
-      const daily = this.f.target_period === "Daily";
-      if (!rows.length && this.view === "sales" &&
-          (this.f.from_date.slice(0, 7) !== this.f.to_date.slice(0, 7) || !this.f.from_date.endsWith("-01"))) {
-        return '<div class="chart-empty">For team targets, select a period starting on the first day of a month and ending in the same month.</div>';
-      }
+      const daily = this.targetMode === "Daily";
       const goals = rows.map(r => daily ? r.daily_target : r.target);
       const datasets = [{ label: "Actual Achieved (₹L)", data: rows.map(r => actual(r) / 100000), backgroundColor: "#10b981", borderRadius: 4 }];
       if (goals.some(n => n != null)) datasets.unshift({
-        label: daily ? "Daily Target (₹L)" : "Monthly Target (₹L)", data: goals.map(n => n == null ? null : n / 100000),
+        label: `${this.selectedDates ? "Period" : this.targetMode} Target (₹L)`,
+        data: goals.map(n => n == null ? null : n / 100000),
         backgroundColor: "#cbd5e1", borderRadius: 4,
       });
       return this.plot(id, "Team sales", height, "bar", rows.map(r => r.team || "Unmapped"), datasets,
@@ -1972,6 +1955,11 @@
       }[view];
       if (!heading || (view === "targets" && this.o.demo)) return "";
       const current = view === "activity" ? this.activityMode : this.targetMode;
+      if (current === "Selected dates")
+        return `<section class="panel report-summary ${view}-summary">
+          <div><h2>${esc(heading[0])}</h2><p>${esc(heading[1])}</p></div>
+          <strong>${esc(this.dateRangeLabel())}</strong>
+        </section>`;
       const buttons = ["Daily", "Monthly"].map(mode =>
         `<button type="button" data-action="${view}-mode" data-value="${mode}"
           aria-pressed="${mode === current}">${mode}</button>`
@@ -2006,7 +1994,23 @@
       this.el("result").querySelector(`.${view}-mode [aria-pressed="true"]`)?.focus({ preventScroll: true });
     }
 
+    get selectedDates() {
+      return !this.o?.demo && ["overview", "sales", "targets"].includes(this.view)
+        && ["Custom", "Available"].includes(this.f.period);
+    }
+
+    get targetLabel() {
+      if (this.selectedDates) return "Selected period target";
+      return this.targetMode === "Daily" ? "Daily target to date" : "Monthly target";
+    }
+
+    get targetBasis() {
+      if (this.selectedDates) return "Selected dates";
+      return this.targetMode === "Daily" ? "Daily Pace" : "Monthly Goal";
+    }
+
     get targetMode() {
+      if (this.selectedDates) return "Selected dates";
       return this.f.target_period === "Monthly" ? "Monthly" : "Daily";
     }
 
@@ -2052,7 +2056,6 @@
           ? "Last month" : "Custom",
       });
       this.allowReportLoad = true;
-      this.cacheOnly = false;
       return this.load();
     }
 
@@ -2070,8 +2073,8 @@
             entries, ["#10b981", "#2563eb", "#f59e0b", "#f43f5e", "#64748b"], "62%", "bottom")
         : '<div class="chart-empty">Delivery data unavailable</div>';
       const mode = this.targetMode;
-      const title = `Team Target vs Actual (${mode === "Daily" ? "Daily Pace" : "Monthly Goal"} · ₹ Lakhs)`;
-      const badge = `<span class="chart-total">${mode} View</span>`;
+      const title = `Team Target vs Actual (${this.targetBasis} · ₹ Lakhs)`;
+      const badge = `<span class="chart-total">${this.selectedDates ? esc(this.dateRangeLabel()) : mode + " View"}</span>`;
       return `<div class="overview-chart-grid sales-charts">
         ${panel("Fulfillment Sales Mix", names.join(" vs "), mix)}
         ${panel(title, "Compare target vs achieved across leading teams", this.teamTargets("spTeamTargetChart", 240), badge)}
@@ -2122,7 +2125,7 @@
       const agents = !!this.salesTargetAgents;
       const daily = this.targetMode === "Daily";
       const scope = selected || this.f.team || "All permitted teams";
-      const subtitle = `${daily ? "Daily target to date" : "Full monthly target"} &middot; ${esc(scope)} &middot; ${esc(this.f.to_date.slice(0, 7))}`;
+      const subtitle = `${this.targetLabel} &middot; ${esc(scope)} &middot; ${esc(this.dateRangeLabel())}`;
       const options = teams.map(({ team }) =>
         `<option value="${esc(team)}" ${selected === team ? "selected" : ""}>${esc(team)}</option>`
       ).join("");
@@ -2153,7 +2156,7 @@
       const pages = Math.max(1, Math.ceil(rows.length / size));
       const page = Math.min(this.salesTargetPage || 0, pages - 1);
       const start = page * size;
-      const headers = ["Scope", daily ? "Daily target" : "Monthly target",
+      const headers = ["Scope", this.targetLabel,
         daily ? "Actual to date" : "Actual", "Achieved", "Remaining", "Agents with targets"];
       if (this.stats.orders_configured > 0) headers.splice(1, 0, "Measure");
       const visible = rows.slice(start, start + size).map(r => {
@@ -2251,7 +2254,7 @@
     }
 
     goalCells(r, group = false) {
-      const daily = this.f.target_period === "Daily";
+      const daily = this.targetMode === "Daily";
       const amount = group
         ? daily
           ? r.daily_target
@@ -2335,12 +2338,12 @@
     }
     targetComparison(teams, totals) {
       const daily = this.targetMode === "Daily";
-      const title = daily ? "Daily target to date" : "Monthly target";
+      const title = this.targetLabel;
       const headers = ["Scope", title, daily ? "Actual to date" : "Actual", "Achieved", "Remaining", "Agents with targets"];
       if (this.stats.orders_configured > 0) headers.splice(1, 0, "Measure");
       const filtered = this.targetTeams.length > 0;
       const scope = filtered ? this.scoreLabel(this.targetTeams) : this.el("scope").textContent;
-      const subtitle = [title, scope, this.f.motion, this.f.month].map(esc).join(" &middot; ");
+      const subtitle = [title, scope, this.f.motion, this.dateRangeLabel()].map(esc).join(" &middot; ");
       const controls = this.groups.teams?.length > 1
         ? this.teamPicker("Compare teams", this.groups.teams, this.targetTeams) : "";
       const message = this.stats.segmented
@@ -2400,23 +2403,23 @@
       const month = new Date(this.f.month + "-01T00:00:00Z").toLocaleDateString("en-US", {
         timeZone: "UTC", month: "short", year: "numeric",
       });
-      const daysText = this.f.month === currentMonth
+      const daysText = this.selectedDates ? this.dateRangeLabel() : this.f.month === currentMonth
         ? `${num(remainingDays)} ${remainingDays === 1 ? "day" : "days"} left in ${daily ? this.f.month : month}`
         : this.f.month < currentMonth ? "Month complete" : `${num(remainingDays)} days in selected month`;
       const targetCards = `<div class="kpis summary-cards targets-cards" data-count="4" style="--count:4">
-        ${summaryCard(null, daily ? "Daily Target to Date" : "Monthly Target",
+        ${summaryCard(null, this.targetLabel,
           amountTarget == null ? "Not set" : this.money(amountTarget), "target", "blue",
           t.configured < t.mapped ? `${num(t.configured)} / ${num(t.mapped)} agents with targets` :
-          daily ? `Across ${num(t.mapped)} ${this.targetTeams.length ? "selected" : "permitted"} ${t.mapped === 1 ? "agent" : "agents"}` : `Full monthly goal &middot; ${esc(month)}`)}
+          daily || this.selectedDates ? `Across ${num(t.mapped)} ${this.targetTeams.length ? "selected" : "permitted"} ${t.mapped === 1 ? "agent" : "agents"}` : `Full monthly goal &middot; ${esc(month)}`)}
         ${summaryCard(null, "Actual Achieved", this.money(t.target_sales), "trending-up", "green",
-          amountTarget == null ? "No target for this month" : !amountTarget ? "Zero target" :
-          `&nearr; ${achievedPercent} of ${daily ? "daily pace" : "monthly goal"}`)}
+          amountTarget == null ? "No target for this period" : !amountTarget ? "Zero target" :
+          `&nearr; ${achievedPercent} of ${this.selectedDates ? "period target" : this.targetBasis.toLowerCase()}`)}
         ${summaryCard(null, "Remaining Target", remaining, "clock", "amber", esc(daysText))}
         ${summaryCard(null, "Agents With Targets", `${num(t.configured || 0)} / ${num(t.mapped)}`, "users", "purple",
           `${pct(t.configured || 0, t.mapped)} target assignment`)}
       </div>`;
       const targetChart = panel(
-            `Team Target vs Actual Achieved (${daily ? "Daily Pace" : "Monthly Goal"}  ·  ₹ Lakhs)`,
+            `Team Target vs Actual Achieved (${this.targetBasis}  ·  ₹ Lakhs)`,
             this.targetTeams.length ? "Compare target and achieved sales across selected teams" : "Compare target and achieved sales across permitted teams",
             this.teamTargets("targetVsActualChart", 288, teams)
           );
@@ -2871,27 +2874,24 @@
         return value >= 10000000 ? "₹" + num(value / 10000000) + " Cr" : this.lakhs(value / 100000);
       };
       const days = this.daysLeftInMonth(this.f.to_date.slice(0, 7));
-      const context = daily || t.configured < t.mapped
+      const context = this.selectedDates || daily || t.configured < t.mapped
         ? `${num(t.configured)} / ${num(t.mapped)} agents with targets`
         : `${num(days)} ${days === 1 ? "day" : "days"} remaining`;
-      const validPeriod = this.f.from_date.endsWith("-01") &&
-        this.f.from_date.slice(0, 7) === this.f.to_date.slice(0, 7);
       const comparable = !t.segmented && target != null && t.target_sales != null;
       const achieved = comparable && target > 0
         ? `&#8599; ${pct(t.target_sales, target)} achieved &middot; ${context}`
-        : !validPeriod ? "Choose one month starting on day 1"
         : t.mapped == null ? "Target access unavailable"
         : !t.mapped ? "No permitted agents" : context;
       const remaining = comparable ? Math.max(0, target - t.target_sales) : null;
       return `<div class="kpis summary-cards sales-cards" data-count="4" style="--count:4">
         ${summaryCard("completed-sales", "Encounter Sales", amount(t.sales), "indian-rupee", "green",
           `${num(t.sales_completed ?? t.completed)} completed &middot; <strong>${esc(compact(t.draft_value))} Drafts</strong>`)}
-        ${summaryCard("targets", daily ? "Daily Target to Date" : "Monthly Target",
-          target == null ? (t.mapped ? "Not set" : "?") : amount(target), "target", "blue", achieved)}
+        ${summaryCard("targets", this.targetLabel,
+          target == null ? "Not set" : this.selectedDates ? this.money(target) : amount(target), "target", "blue", achieved)}
         ${summaryCard("shipping", "Delivered Sales", amount(delivered?.amount), "package-check", "teal",
           delivered ? `${num(delivered.completed)} completed encounters` : "Delivery data unavailable")}
         ${summaryCard("sales", "Provider Paid", amount(t.paid), "credit-card", "purple",
-          `Remaining target: <strong>${esc(compact(remaining))}</strong>`)}
+          `Remaining target: <strong>${esc(this.selectedDates ? this.money(remaining) : compact(remaining))}</strong>`)}
       </div>`;
     }
 
@@ -3237,6 +3237,8 @@
 
     columns() {
       let list = fields[this.view].split(" ");
+      if (this.view === "targets" && this.selectedDates)
+        list = list.filter(k => !k.startsWith("daily_"));
       if (this.view === "overview") {
         if (this.stats.encounters == null)
           list = list.filter(
@@ -3696,7 +3698,7 @@
       const pages = Math.max(1, Math.ceil(rows.length / size));
       const current = Math.min(page, pages - 1);
       const start = current * size;
-      const headers = ["Agent", "Team", this.targetMode === "Daily" ? "Target (to date)" : "Monthly target",
+      const headers = ["Agent", "Team", this.targetLabel,
         "Actual", "Achieved", "Remaining"];
       if (this.stats.orders_configured > 0) headers.splice(2, 0, "Measure");
       const visible = rows.slice(start, start + size).map(({ row, index, teamName }) => [
@@ -3849,7 +3851,8 @@
     detail(i) {
       const r = this.registerRows[i];
       if (!r) return;
-      const keys = this.view === "overview" ? this.columns() : Object.keys(r);
+      const keys = this.view === "overview" || (this.view === "targets" && this.selectedDates)
+        ? this.columns() : Object.keys(r);
       if (
         this.view === "overview" &&
         this.f.motion === "All" &&
@@ -4027,7 +4030,7 @@
         this.beforeSales = { period, month, from_date, to_date, target_period };
         this.salesCutoff = null;
         carry.target_period = "Daily";
-        if (options.tab && period === "Available") this.startSalesMonth(carry);
+        if (options.tab && period === "Available" && this.o.demo) this.startSalesMonth(carry);
       }
       this.view = v;
       this.f = { ...carry, ...extra };
@@ -4035,13 +4038,9 @@
         this.f.target_period = "Daily";
       this.el("modal").close();
       this.allowReportLoad = true;
-      // Changing tabs must use the scheduled/S3 report cache only. Live
-      // DocType reads are reserved for Apply filters and Fetch latest data.
-      const previousCacheOnly = this.cacheOnly;
-      this.cacheOnly = true;
-      this.load(0, false, options).finally(() => {
-        this.cacheOnly = previousCacheOnly;
-      });
+      // An applied custom range follows the user across tabs. Reuse an exact
+      // report if available, otherwise let the server compute this view.
+      return this.load(0, false, { ...options, cacheOnly: this.f.period !== "Custom" && !this.selectedDates });
     }
     switchMotion(motion) {
       let v = this.view;

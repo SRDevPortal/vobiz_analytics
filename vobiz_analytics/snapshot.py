@@ -5,7 +5,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import frappe
@@ -1126,111 +1126,133 @@ def get_status():
     return status()
 
 
+def _s3_history(events, prefix, snapshots, reports):
+    """Match refresh files by their shared stamp or the older explicit upload batch ID."""
+    inventory = {item["Key"]: item for item in [*snapshots, *reports]}
+    rows = []
+    paired = set()
+    logged = {e.get("object") for e in events if e.get("status") == "Success"}
+    batches = {}
+    by_batch = {}
+    for event in events:
+        key = event.get("object")
+        batch = event.get("batch_id")
+        if event.get("status") == "Success" and batch and key in inventory:
+            batches[key] = batch
+            if key.startswith(prefix + REPORT_BUNDLE_PREFIX):
+                by_batch.setdefault(batch, set()).add(key)
+    for key in sorted(inventory):
+        if key in paired:
+            continue
+        item = inventory[key]
+        relative = key.removeprefix(prefix)
+        names = [key]
+        kind = "report"
+        detail = "Individual report cache"
+        status = "Success"
+        if relative.startswith("analytics_snapshot_"):
+            suffix = relative.removeprefix("analytics_snapshot_")
+            partner = prefix + REPORT_BUNDLE_PREFIX + suffix
+            kind = "snapshot"
+            detail = "Snapshot only"
+            if partner not in inventory:
+                # Older workers named the report at upload time, after processing.
+                candidates = by_batch.get(batches.get(key), set())
+                if len(candidates) == 1:
+                    partner = next(iter(candidates))
+            if partner in inventory and partner not in paired:
+                names.append(partner)
+                paired.add(partner)
+                detail = "Snapshot and combined report"
+        elif relative.startswith(REPORT_BUNDLE_PREFIX):
+            if key in batches or key not in logged:
+                kind = "bundle"
+                detail = "Report bundle without a matching snapshot"
+                status = "Incomplete"
+            else:
+                detail = "Standalone report bundle"
+        elif re.fullmatch(r"reports/[0-9a-f]{64}\.json\.gz", relative):
+            kind = "legacy"
+            detail = "Legacy report cache"
+        modified = item.get("LastModified")
+        rows.append(
+            {
+                "timestamp": modified.isoformat() if modified else "",
+                "status": status,
+                "object": key,
+                "objects": names,
+                "file_count": len(names),
+                "kind": kind,
+                "size_bytes": sum(int(inventory[name].get("Size") or 0) for name in names),
+                "details": detail,
+                "error": "",
+            }
+        )
+    # Failed attempts have their own timestamp, even if a later retry succeeded.
+    rows.extend(
+        dict(event, kind="failure", objects=[], file_count=0)
+        for event in events
+        if event.get("status") == "Failed"
+    )
+    return rows
+
+
+def _history_time(entry):
+    # S3 timestamps include UTC offsets. Application events use the site's local time.
+    from frappe.utils import get_system_timezone
+    from zoneinfo import ZoneInfo
+
+    try:
+        stamp = datetime.fromisoformat(str(entry.get("timestamp") or "").replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=ZoneInfo(get_system_timezone()))
+        return stamp.timestamp()
+    except (ValueError, TypeError):
+        return 0
+
+
 @frappe.whitelist()
 def get_upload_history(limit=50):
-    """Return recent snapshot upload events for the protected settings page."""
-    if frappe.session.user == "Guest" or not ({"Administrator", "System Manager"} & set(frappe.get_roles())):
-        frappe.throw("Only Administrator and System Manager may view S3 upload history.", frappe.PermissionError)
+    """List refreshes and independent report uploads without reading report contents."""
+    if frappe.session.user == "Guest" or not (
+        {"Administrator", "System Manager"} & set(frappe.get_roles())
+    ):
+        frappe.throw(
+            "Only Administrator and System Manager may view S3 upload history.", frappe.PermissionError
+        )
     try:
         limit = max(1, min(int(limit or 50), MAX_UPLOAD_LOG_ENTRIES))
     except (TypeError, ValueError):
         limit = 50
-    combined = _read_local_upload_log() + _read_s3_upload_log()
-    if _s3_enabled():
-        known_objects = {str(entry.get("object")) for entry in combined if isinstance(entry, dict)}
-        for prefix, detail in (
-            ("analytics_snapshot_", "Snapshot uploaded"),
-            (SNAPSHOT_FILE, "Snapshot uploaded"),
-            ("reports/", "Report cache uploaded"),
-        ):
-            try:
-                for item in _list_s3_objects(prefix):
-                    object_name = item.get("Key")
-                    if not object_name or object_name in known_objects:
-                        continue
-                    modified = item.get("LastModified")
-                    combined.append(
-                        {
-                            "timestamp": modified.isoformat() if modified else str(now_datetime()),
-                            "status": "Success",
-                            "object": object_name,
-                            "size_bytes": int(item.get("Size") or 0),
-                            "error": "",
-                            "details": detail,
-                        }
-                    )
-                    known_objects.add(object_name)
-            except Exception:
-                continue
+    remote = _s3_enabled()
+    prefix = _s3_prefix()
+    events = _read_local_upload_log()
+    if remote:
+        events = events + _read_s3_upload_log()
     unique = {}
-    for entry in combined:
-        if not isinstance(entry, dict):
+    for event in events:
+        if not isinstance(event, dict):
             continue
-        entry = dict(entry)
-        if str(entry.get("status", "")).lower() in {"ready", "success"}:
-            entry["status"] = "Success"
-        key = (
-            entry.get("timestamp", ""),
-            entry.get("status", ""),
-            entry.get("object", ""),
-            entry.get("error", ""),
-        )
-        unique[key] = entry
+        if remote and not str(event.get("object", "")).startswith(prefix + "/"):
+            continue
+        item = dict(event)
+        if str(item.get("status", "")).lower() in {"ready", "success"}:
+            item["status"] = "Success"
+        unique[tuple(item.get(k, "") for k in ("timestamp", "status", "object", "error"))] = item
     entries = list(unique.values())
-    if _s3_enabled():
-        snapshots = sorted(list(_list_s3_objects("analytics_snapshot_")), key=lambda row: row.get("LastModified") or "")
-        reports = sorted(list(_list_s3_objects("reports/")), key=lambda row: row.get("LastModified") or "")
-        event_by_object = {}
-        for entry in entries:
-            event_by_object.setdefault(entry.get("object"), entry)
-        paired = []
-        paired_objects = set()
-        for index, snapshot_item in enumerate(snapshots):
-            snapshot_time = snapshot_item.get("LastModified")
-            previous_time = snapshots[index - 1].get("LastModified") if index else None
-            batch_reports = [
-                item for item in reports
-                if (not snapshot_time or item.get("LastModified") <= snapshot_time)
-                and (not previous_time or item.get("LastModified") > previous_time)
-            ]
-            snapshot_key = snapshot_item.get("Key", "")
-            snapshot_event = event_by_object.get(snapshot_key, {})
-            report_events = [event_by_object.get(item.get("Key", ""), {}) for item in batch_reports]
-            failed = snapshot_event.get("status") == "Failed" or any(event.get("status") == "Failed" for event in report_events)
-            object_names = [snapshot_key] + [item.get("Key", "") for item in batch_reports]
-            object_names = [name for name in object_names if name]
-            errors = [event.get("error", "") for event in [snapshot_event] + report_events if event.get("error")]
-            paired.append(
-                {
-                    "timestamp": snapshot_time.isoformat() if snapshot_time else snapshot_event.get("timestamp", ""),
-                    "status": "Failed" if failed else "Success",
-                    "object": " + ".join(object_names),
-                    "size_bytes": int(snapshot_item.get("Size") or 0) + sum(int(item.get("Size") or 0) for item in batch_reports),
-                    "error": "; ".join(errors),
-                    "details": "Snapshot + report caches uploaded" if not failed else "Snapshot/report upload failed",
-                }
-            )
-            paired_objects.update(object_names)
-        # A manual report refresh can finish after the last snapshot. Keep it
-        # visible by attaching those archives to the latest snapshot row.
-        if snapshots:
-            last_snapshot_time = snapshots[-1].get("LastModified")
-            trailing = [item for item in reports if item.get("Key") not in paired_objects and (not last_snapshot_time or item.get("LastModified") > last_snapshot_time)]
-            if trailing:
-                row = paired[-1]
-                names = [item.get("Key", "") for item in trailing if item.get("Key")]
-                row["object"] = " + ".join([row.get("object", "")] + names)
-                row["size_bytes"] += sum(int(item.get("Size") or 0) for item in trailing)
-                row["timestamp"] = max(row.get("timestamp", ""), *(item.get("LastModified").isoformat() for item in trailing if item.get("LastModified")))
-                paired_objects.update(names)
-        failures = [entry for entry in entries if entry.get("status") == "Failed" and entry.get("object") not in paired_objects]
-        entries = sorted(paired + failures, key=lambda value: value.get("timestamp", ""), reverse=True)
-    else:
-        entries = sorted(entries, key=lambda value: value.get("timestamp", ""), reverse=True)
+    if remote:
+        entries = _s3_history(
+            entries,
+            prefix + "/",
+            list(_list_s3_objects("analytics_snapshot_")),
+            list(_list_s3_objects("reports/")),
+        )
+    entries.sort(key=_history_time, reverse=True)
     return {
-        "storage": "S3" if _s3_enabled() else "Local fallback",
-        "prefix": _s3_prefix(),
-        "entries": entries[:limit],
+        "storage": "S3" if remote else "Local fallback",
+        "prefix": prefix,
+        "entries": [e for e in entries if e.get("kind") not in ("report", "legacy")][:limit],
+        "caches": [e for e in entries if e.get("kind") in ("report", "legacy")][:limit],
     }
 
 

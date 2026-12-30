@@ -172,11 +172,16 @@ function render_settings_dashboard(frm) {
       .vobiz-settings .history-pagination button { height:32px; padding:0 10px; }
       .vobiz-settings .history-pagination span { color:#64748b; font-size:12px; }
       .vobiz-settings code { background:#eef2ff; border:1px solid #e0e7ff; border-radius:4px; color:#4f46e5; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; padding:3px 7px; }
-      .vobiz-settings .history-wrap { overflow-x:hidden; width:100%; }
+      .vobiz-settings .history-wrap { overflow-x:auto; width:100%; }
       .vobiz-settings table { border-collapse:collapse; min-width:0; table-layout:auto; width:100%; }
       .vobiz-settings th { background:rgba(248,250,252,.7); color:#64748b; font-size:11px; font-weight:600; letter-spacing:.04em; padding:12px 20px; text-align:left; text-transform:uppercase; }
       .vobiz-settings td { border-top:1px solid #edf0f2; color:#172b4d; font-size:12px; padding:13px 20px; vertical-align:top; }
       .vobiz-settings .object { max-width:340px; overflow-wrap:anywhere; }
+      .vobiz-settings .history-wrap summary { cursor:pointer; color:#165b94; font-weight:600; }
+      .vobiz-settings .history-caches > summary { padding:14px 20px; background:#f8fafc; border-top:1px solid #edf0f2; }
+      .vobiz-settings .upload-key { margin:8px 0; display:flex; align-items:center; gap:6px; }
+      .vobiz-settings .upload-key code { white-space:normal; overflow-wrap:anywhere; }
+      .vobiz-settings .upload-key button { padding:2px 6px; height:auto; font-size:11px; }
       .vobiz-settings .size { text-align:right; white-space:nowrap; }
       .vobiz-settings .pill { border-radius:12px; display:inline-block; font-size:11px; font-weight:600; padding:4px 9px; }
       .vobiz-settings .pill.ready { background:#e3fcef; color:#006644; }
@@ -213,8 +218,8 @@ function render_settings_dashboard(frm) {
       </div>
       <div class="section">
         <div class="section-head"><div><div class="section-title">S3 Upload History</div><div class="history-meta">Snapshots and report caches · Prefix: <code data-history-prefix>${prefix}</code> · <span>▤ S3</span></div></div><div class="history-head-actions"><button type="button" data-refresh-history>⟳&nbsp; Refresh history</button></div></div>
-        <div class="history-filters"><label class="history-filter">Status<select data-history-filter="status"><option value="">All statuses</option><option value="Success">Success</option><option value="Failed">Failed</option></select></label><label class="history-filter">From date<input data-history-filter="from" type="date"></label><label class="history-filter">To date<input data-history-filter="to" type="date"></label></div>
-        <div class="history-wrap" data-history-table><div class="empty">Loading S3 upload history...</div></div>
+        <div class="history-filters"><label class="history-filter">Status<select data-history-filter="status"><option value="">All statuses</option><option value="Success">Success</option><option value="Failed">Failed</option><option value="Incomplete">Incomplete</option></select></label><label class="history-filter">From date<input data-history-filter="from" type="date"></label><label class="history-filter">To date<input data-history-filter="to" type="date"></label></div>
+        <div class="history-wrap" data-history-version="2" data-history-table><div class="empty">Loading S3 upload history...</div></div>
       </div>
       </div>
     </div>`);
@@ -265,81 +270,105 @@ function render_settings_dashboard(frm) {
     button.textContent = "✓ Copied";
     setTimeout(() => { button.innerHTML = old; }, 1200);
   });
-  let history_entries = [];
-  let history_page = 0;
-  const render_history = () => {
-    const table = field.$wrapper.find("[data-history-table]");
-    if (!history_entries.length) {
-      table.html('<div class="empty">No S3 upload events recorded yet.</div>');
-      return;
-    }
-    const format_size = (bytes) => {
-      const number = Number(bytes || 0);
-      if (!number) return "—";
-      if (number < 1024) return `${number} B`;
-      if (number < 1024 * 1024) return `${(number / 1024).toFixed(1)} KB`;
-      return `${(number / (1024 * 1024)).toFixed(2)} MB`;
-    };
-    const format_time = (input) => {
-      const parsed = parse_timestamp(input);
-      const date_label = parsed
-        ? new Intl.DateTimeFormat("en-US", { timeZone: analytics_timezone, year: "numeric", month: "short", day: "numeric" }).format(parsed)
-        : "—";
-      const time_label = parsed
-        ? new Intl.DateTimeFormat("en-US", { timeZone: analytics_timezone, hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true }).format(parsed)
-        : "—";
-      return `<div style="font-weight:500;color:#0f172a">${esc(date_label)}</div><div style="color:#64748b;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px">${esc(time_label)} IST</div>`;
-    };
-    const page_size = 10;
-    const page_count = Math.max(1, Math.ceil(history_entries.length / page_size));
-    history_page = Math.min(history_page, page_count - 1);
-    const page_entries = history_entries.slice(history_page * page_size, (history_page + 1) * page_size);
-    const rows = page_entries.map((entry) => {
-      const failed = entry.status === "Failed";
-      const pill = `<span class="history-status ${failed ? "failed" : ""}"><span class="dot"></span>${esc(failed ? "Failed" : "Success")}</span>`;
-      const detail = failed ? entry.error || "Upload failed" : entry.details || "Snapshot uploaded";
-      return `<tr><td style="white-space:nowrap">${format_time(entry.timestamp)}</td><td>${pill}</td><td class="object">${esc(entry.object)} <button type="button" data-copy-object="${esc(entry.object)}" style="border:0;font-size:11px;height:auto;padding:0 3px">▣</button></td><td class="size">${esc(format_size(entry.size_bytes))}</td><td>${esc(detail)}</td></tr>`;
-    }).join("");
-    const pagination = page_count > 1 ? `<div class="history-pagination"><button type="button" data-history-page="prev" ${history_page === 0 ? "disabled" : ""}>Previous</button><span>Page ${history_page + 1} of ${page_count} · ${history_entries.length} entries</span><button type="button" data-history-page="next" ${history_page >= page_count - 1 ? "disabled" : ""}>Next</button></div>` : `<div class="history-pagination"><span>${history_entries.length} entries</span></div>`;
-    table.html(`<table><thead><tr><th>Time</th><th>Status</th><th>Object</th><th class="size">Size</th><th>Details</th></tr></thead><tbody>${rows}</tbody></table>${pagination}`);
-    table.find("[data-copy-object]").on("click", function () {
-      const text = this.dataset.copyObject || "";
-      const textarea = document.createElement("textarea");
-      textarea.value = text;
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand("copy");
-      textarea.remove();
-    });
-    table.find("[data-history-page]").on("click", function () {
-      history_page += this.dataset.historyPage === "next" ? 1 : -1;
-      render_history();
-    });
+  let historyData = { entries: [], caches: [] };
+  const pages = { entries: 0, caches: 0 };
+  const history = field.$wrapper.find("[data-history-table]");
+  const formatSize = (n) => {
+    if (!n) return "\u2013";
+    if (n < 1024) return n + " B";
+    if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+    return (n / 1048576).toFixed(2) + " MB";
   };
-  const load_history = () => {
-    const table = field.$wrapper.find("[data-history-table]");
-    table.html('<div class="empty">Loading S3 upload history...</div>');
-    frappe.call({ method: "vobiz_analytics.snapshot.get_upload_history", args: { limit: 50 } }).then((response) => {
-      const data = response.message || {};
-      field.$wrapper.find("[data-history-prefix]").text(data.prefix || prefix);
-      const status_filter = field.$wrapper.find('[data-history-filter="status"]').val() || "";
-      const from_filter = field.$wrapper.find('[data-history-filter="from"]').val() || "";
-      const to_filter = field.$wrapper.find('[data-history-filter="to"]').val() || "";
-      history_entries = (data.entries || []).filter((entry) => {
-        const date = String(entry.timestamp || "").slice(0, 10);
-        return (!status_filter || entry.status === status_filter) &&
-          (!from_filter || date >= from_filter) &&
-          (!to_filter || date <= to_filter);
+  const day = new Intl.DateTimeFormat("en-CA", {
+    timeZone: analytics_timezone, year: "numeric", month: "2-digit", day: "2-digit",
+  });
+  const displayTime = new Intl.DateTimeFormat("en-IN", {
+    timeZone: analytics_timezone, day: "numeric", month: "short", year: "numeric",
+    hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true,
+  });
+  const fileList = (names) => {
+    if (!names.length) return "0 files";
+    const lines = names.map((name) =>
+      `<div class="upload-key"><code>${esc(name)}</code><button type="button" data-copy-object="${esc(name)}">Copy</button></div>`
+    ).join("");
+    return `<details><summary>${names.length} ${names.length === 1 ? "file" : "files"}</summary>${lines}</details>`;
+  };
+  function render_history() {
+    const filter = (name) => field.$wrapper.find(`[data-history-filter="${name}"]`).val() || "";
+    const status = filter("status"), from = filter("from"), to = filter("to");
+    const section = (key) => {
+      const entries = historyData[key].filter((entry) => {
+        const parsed = parse_timestamp(entry.timestamp);
+        const date = parsed ? day.format(parsed) : "";
+        return (!status || status === entry.status) && (!from || date >= from) && (!to || date <= to);
       });
-      history_page = 0;
-      render_history();
-    }).catch(() => {
-      table.html('<div class="empty" style="color:#bf2600">Unable to load S3 upload history.</div>');
+      if (!entries.length) return "";
+      const total = Math.ceil(entries.length / 10);
+      const page = pages[key] = Math.min(pages[key], total - 1);
+      const rows = entries.slice(page * 10, page * 10 + 10).map((entry) => {
+        const time = parse_timestamp(entry.timestamp);
+        const names = entry.objects || (entry.object ? [entry.object] : []);
+        const detail = entry.error || entry.details || "";
+        const failed = entry.status !== "Success";
+        return `<tr><td>${time ? esc(displayTime.format(time)) + " IST" : "\u2013"}</td>
+          <td><span class="history-status ${failed ? "failed" : ""}"><span class="dot"></span>${esc(entry.status)}</span></td>
+          <td class="object">${fileList(names)}</td><td class="size">${esc(formatSize(entry.size_bytes))}</td>
+          <td class="object">${esc(detail)}${failed && entry.object && !names.length ? "<br>" + esc(entry.object) : ""}</td></tr>`;
+      }).join("");
+      const nav = total > 1 ? `<div class="history-pagination">
+        <button type="button" data-group="${key}" data-step="-1" ${page === 0 ? "disabled" : ""}>Previous</button>
+        <span>Page ${page+1} of ${total}</span>
+        <button type="button" data-group="${key}" data-step="1" ${page+1 === total ? "disabled" : ""}>Next</button></div>` : "";
+      const table = `<table><thead><tr><th>Time</th><th>Status</th><th>Files</th><th class="size">Size</th><th>Details</th></tr></thead><tbody>${rows}</tbody></table>${nav}`;
+      return key === "entries" ? table : `<details class="history-caches" ${history.find(".history-caches").prop("open") ? "open" : ""}>
+        <summary>Individual report caches (${entries.length})</summary>${table}</details>`;
+    };
+    history.html(section("entries") + section("caches") || '<div class="empty">No uploads match these filters.</div>');
+  }
+  history.on("click", "[data-step]", function () {
+    pages[this.dataset.group] += Number(this.dataset.step);
+    render_history();
+  });
+  history.on("click", "[data-copy-object]", function () {
+    frappe.utils.copy_to_clipboard(this.dataset.copyObject);
+  });
+  // The Desk script may update before all workers return structured history.
+  function historyGroups(message) {
+    const caches = [...(message.caches || [])];
+    const entries = (message.entries || []).map((entry) => {
+      if (entry.objects || entry.status !== "Success") return entry;
+      const [snapshot, ...items] = String(entry.object || "").split(" + ");
+      const bundle = snapshot.replace("/analytics_snapshot_", "/reports/analytics_reports_");
+      if (bundle === snapshot || !items.length) return entry;
+      const extras = items.filter((name) => name !== bundle);
+      for (const object of extras) {
+        caches.push({ object, objects: [object], status: "Success", details: "Separate report upload" });
+      }
+      const objects = items.includes(bundle) ? [snapshot, bundle] : [snapshot];
+      return { ...entry, objects, size_bytes: extras.length ? null : entry.size_bytes,
+        details: objects.length === 2 ? "Snapshot and combined report" : "Snapshot only" };
     });
+    return { entries, caches };
+  }
+  let requestId = 0;
+  const load_history = async () => {
+    const id = ++requestId;
+    history.html('<div class="empty">Loading S3 upload history...</div>');
+    try {
+      const { message } = await frappe.call({ method: "vobiz_analytics.snapshot.get_upload_history", args: { limit: 50 } });
+      if (id !== requestId) return;
+      field.$wrapper.find("[data-history-prefix]").text(message.prefix || prefix);
+      historyData = historyGroups(message);
+      pages.entries = pages.caches = 0;
+      render_history();
+    } catch (e) {
+      if (id === requestId) history.html('<div class="empty" style="color:#bf2600">Unable to load S3 upload history.</div>');
+    }
   };
   field.$wrapper.find("[data-refresh-history]").on("click", load_history);
-  field.$wrapper.find("[data-history-filter]").on("change", load_history);
+  field.$wrapper.find("[data-history-filter]").on("change", () => {
+    pages.entries = pages.caches = 0;
+    render_history();
+  });
   load_history();
 }

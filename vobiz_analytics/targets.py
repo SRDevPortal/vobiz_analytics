@@ -1,7 +1,8 @@
 """Only explicit mapping edits write data. Both targets are stored per company and month."""
 
 import json
-from datetime import date
+from calendar import monthrange
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 import frappe
@@ -84,6 +85,20 @@ def read_pair(row, company, month):
     if isinstance(entry, dict):
         return entry.get("amount"), entry.get("orders") if entry.get("orders_enabled", entry.get("orders") is not None) else None
     return entry, None  # Legacy history stored only the amount.
+
+
+def period_pair(row, company, start, end):
+    """Sum each month's share of the inclusive range, keeping unset measures distinct from zero."""
+    totals = [None, None]
+    while start <= end:
+        days = monthrange(start.year, start.month)[1]
+        through = min(start.replace(day=days), end)
+        selected = (through - start).days + 1
+        for i, goal in enumerate(read_pair(row, company, start)):
+            if goal is not None:
+                totals[i] = (totals[i] or 0) + goal * selected / days
+        start = through + timedelta(days=1)
+    return tuple(totals)
 
 
 def read(row, company, month):

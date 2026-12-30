@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import frappe
 from frappe.model import get_permitted_fields as native_fields
-from frappe.utils import now_datetime, getdate, get_first_day, get_last_day, cint
+from frappe.utils import now_datetime, getdate, get_first_day, cint
 from vobiz_click_to_call.api import console
 
 from . import roles, targets, visibility
@@ -878,10 +878,7 @@ class Report:
                         self.shipping(ids_only=True, with_sales=True)
                     except frappe.PermissionError:
                         self.out.groups.shipment_sales_unavailable = True
-            if (
-                self.start.day == 1 and self.end <= get_last_day(self.start)
-                and (read_allowed(MAPPING) or scoped_targets(self.permissions))
-            ):
+            if read_allowed(MAPPING) or scoped_targets(self.permissions):
                 # Page the permitted roster in the browser, including agents beyond the first eight.
                 self.out.groups.scorecard = self.scorecard(totals)
         query = self.encounter_query(details=True)
@@ -1613,10 +1610,8 @@ class Report:
 
     def target_report(self):
         self.f.target_period = self.f.target_period or "Daily"
-        if self.f.target_period not in ("Daily", "Monthly"):
-            frappe.throw("Choose Daily or Monthly target view.")
-        if self.start.day != 1 or self.start.month != self.end.month or self.start.year != self.end.year:
-            frappe.throw("Select a target month starting on day one.")
+        if self.f.target_period not in ("Daily", "Monthly", "Selected dates"):
+            frappe.throw("Choose Daily, Monthly or Selected dates for the target view.")
         rows = self.scorecard(self.totals(by_agent=True))
         if self.summary:
             # The register filters and paginates all permitted agents in the browser.
@@ -1646,6 +1641,15 @@ class Report:
             and (not self.f.team or row.team == self.f.team)
         ]
 
+    @property
+    def selected_dates(self):
+        return self.f.target_period == "Selected dates" or self.start != self.end.replace(day=1)
+
+    def target_pair(self, mapping):
+        if self.selected_dates:
+            return targets.period_pair(mapping, self.company, self.start, self.end)
+        return targets.read_pair(mapping, self.company, self.start)
+
     def scorecard(self, totals):
         agents = self.target_mappings()
         actual = defaultdict(Decimal)
@@ -1655,18 +1659,21 @@ class Report:
                 actual[r.created_by_agent] += Decimal(str(r.amount))
                 counts[r.created_by_agent] += r.qty
         rows = []
-        days_in_month = monthrange(self.start.year, self.start.month)[1]
-        elapsed_days = min(days_in_month, max(1, (self.end - self.start).days + 1))
+        elapsed_days = (self.end - self.start).days + 1
+        # Selected-date goals are already prorated, including ranges spanning months.
+        selected = self.selected_dates
+        basis_days = elapsed_days if selected else monthrange(self.start.year, self.start.month)[1]
         for m in agents:
-            goal, order_goal = targets.read_pair(m, self.company, self.start)
+            goal, order_goal = self.target_pair(m)
             qty = counts[m.user]
             sales = float(actual[m.user])
-            daily_goal = goal / days_in_month if goal is not None else None
-            daily_order_goal = order_goal / days_in_month if order_goal is not None else None
-            daily_goal_to_date = daily_goal * elapsed_days if daily_goal is not None else None
-            daily_order_goal_to_date = (
-                daily_order_goal * elapsed_days if daily_order_goal is not None else None
-            )
+            daily_goal = goal / basis_days if goal is not None else None
+            daily_order_goal = order_goal / basis_days if order_goal is not None else None
+            daily_goal_to_date = goal
+            daily_order_goal_to_date = order_goal
+            if not selected:
+                daily_goal_to_date = daily_goal * elapsed_days if daily_goal is not None else None
+                daily_order_goal_to_date = daily_order_goal * elapsed_days if daily_order_goal is not None else None
             rows.append(
                 dict(
                     **({"name": m.name} if m.name else {}),
@@ -1913,8 +1920,6 @@ class Report:
                         "pipeline",
                     )
                 )
-                and self.start.day == 1
-                and self.end <= get_last_day(self.start)
             )
             goals = []
             for m in rows:
@@ -1922,7 +1927,7 @@ class Report:
                 if item:
                     item.availability_status = m.availability_status
                 if comparable:
-                    money, count = targets.read_pair(m, self.company, self.start)
+                    money, count = self.target_pair(m)
                     if item:
                         item.monthly_target = money
                         item.order_target = count

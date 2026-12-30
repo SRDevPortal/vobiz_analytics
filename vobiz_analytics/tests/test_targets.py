@@ -19,6 +19,17 @@ class TestTargets(TestCase):
     def target(self, previous=None, month="2026-12-01", value="100.25", company="Clinic", clear=False):
         return _dict(targets.changes(previous, company, month, value, clear))
 
+    def test_range_uses_each_month_length_and_configured_targets(self):
+        row = _dict(custom_target_company="Clinic", custom_target_month="2028-03-01",
+                    custom_monthly_target=31000, custom_order_target_enabled=1, custom_order_target=62,
+                    custom_target_history='{"2028-02|Clinic":{"amount":14500,"orders":29}}')
+        self.assertEqual(targets.period_pair(row, "Clinic", date(2028, 2, 28), date(2028, 3, 3)), (4000, 8))
+        self.assertEqual(targets.period_pair(row, "Other", date(2028, 2, 28), date(2028, 3, 3)), (None, None))
+
+    def test_zero_target_and_unset_order_target_with_no_activity(self):
+        row = self.target(value=0)
+        self.assertEqual(targets.period_pair(row, "Clinic", date(2026, 12, 23), date(2026, 12, 24)), (0, None))
+
     def test_month_and_company_history(self):
         first = self.target()
         january = self.target(first, "2027-01-01", 0)
